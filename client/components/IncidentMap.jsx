@@ -2,7 +2,7 @@
 import dynamic from "next/dynamic";
 import { useEffect } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import useSocket from "../hooks/useSocket";
+import { getSocket } from "../hooks/useSocket";
 import { updateLiveLocation, fetchIncidentLocationsThunk } from "../store/slices/incidentSlice";
 
 // Dynamically import the map component to avoid SSR errors with leaflet/react-leaflet
@@ -32,7 +32,7 @@ export default function IncidentMap({ incidentId, token, lat, lng }) {
 
     // Otherwise, render live map for incidentId (multi-user)
     token = token || useSelector((state) => state.user.token);
-    const socketRef = useSocket(token, incidentId);
+    const socket = getSocket();
 
     // Fetch initial locations from backend
     useEffect(() => {
@@ -41,9 +41,9 @@ export default function IncidentMap({ incidentId, token, lat, lng }) {
 
     // Emit only the user's location every 5 seconds
     useEffect(() => {
-        if (!socketRef.current || !incidentId || !user?.currentLocation) return;
+        if (!socket || !incidentId || !user?.currentLocation) return;
         const interval = setInterval(() => {
-            socketRef.current.emit("updateLocation", {
+            socket.emit("updateLocation", {
                 userId: user._id,
                 incidentId,
                 location: user.currentLocation,
@@ -52,11 +52,11 @@ export default function IncidentMap({ incidentId, token, lat, lng }) {
             });
         }, 5000);
         return () => clearInterval(interval);
-    }, [socketRef, incidentId, user?.currentLocation, user?._id, user?._id, user?._id, user?._id]);
+    }, [socket, incidentId, user?.currentLocation, user?._id, user?.name, user?.role]);
 
     // Listen for location updates from socket and update both liveLocations and user.currentLocation if it's self
     useEffect(() => {
-        if (!socketRef.current) return;
+        if (!socket) return;
         const handler = (data) => {
             dispatch(updateLiveLocation(data));
             // If the update is for the current user, update user.currentLocation in Redux
@@ -67,13 +67,11 @@ export default function IncidentMap({ incidentId, token, lat, lng }) {
                 });
             }
         };
-        socketRef.current.on("locationUpdate", handler);
+        socket.on("locationUpdate", handler);
         return () => {
-            if (socketRef.current) {
-                socketRef.current.off("locationUpdate", handler);
-            }
+            socket.off("locationUpdate", handler);
         };
-    }, [socketRef, dispatch, user?._id]);
+    }, [socket, dispatch, user?._id]);
 
     // Prepare markers for map from liveLocations
     const markers = liveLocations
@@ -119,6 +117,8 @@ export default function IncidentMap({ incidentId, token, lat, lng }) {
 //    - The client emits "sendMessage" with { incidentId, message, user } to send a chat message.
 //    - The backend broadcasts "newMessage" to all users in the incident room.
 //    - The client listens for "newMessage" and updates the chat UI.
+//
+// --- END SOCKET FUNCTIONALITY SUMMARY ---
 //
 // --- END SOCKET FUNCTIONALITY SUMMARY ---
 

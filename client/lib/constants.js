@@ -1,6 +1,6 @@
 // Global constants for the frontend application
 
-const use = "nw"
+const use = "local"
 export const BACKEND_API_URL = (use==="nw")?
 "http://10.146.108.50:8000/api":
 "http://localhost:8000/api";

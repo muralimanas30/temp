@@ -1,31 +1,67 @@
 import { BACKEND_URL } from "@/lib/constants";
-import { useEffect, useRef } from "react";
 import { io } from "socket.io-client";
 
-const SOCKET_URL = process.env.REACT_APP_SOCKET_URL || BACKEND_URL; // Adjust as needed
+// Singleton socket instance and listeners
+let socket = null;
+const listeners = {};
 
-export default function useSocket(token, key = 0) {
-    const socketRef = useRef(null);
-
-    useEffect(() => {
-        console.log("useSocket called with token:", token, "key:", key);
-        if (!token) return;
-        socketRef.current = io(SOCKET_URL, {
-            auth: { token }
+/**
+ * Connects the socket with the given token.
+ * Registers all listeners from the listeners object.
+ */
+export function connectSocket(token) {
+    if (socket) return socket;
+    if (!token) return null;
+    socket = io(BACKEND_URL, { auth: { token } });
+    socket.on("connect", () => {
+        console.log("[useSocket] Socket connected:", socket.id);
+        // Re-register all listeners after reconnect
+        Object.entries(listeners).forEach(([event, callbacks]) => {
+            callbacks.forEach(cb => socket.on(event, cb));
         });
+    });
+    socket.on("connect_error", (err) => {
+        console.error("[useSocket] Socket connection error:", err);
+    });
+    return socket;
+}
 
-        socketRef.current.on("connect", () => {
-            console.log("Socket connected:", socketRef.current.id);
-        });
-        socketRef.current.on("connect_error", (err) => {
-            console.error("Socket connection error:", err);
-        });
+/**
+ * Disconnects and cleans up the socket.
+ */
+export function disconnectSocket() {
+    if (socket) {
+        socket.disconnect();
+        socket = null;
+    }
+}
 
-        return () => {
-            socketRef.current && socketRef.current.disconnect();
-            socketRef.current = null;
-        };
-    }, [token, key]);
+/**
+ * Subscribe to a socket event globally.
+ * @param {string} event
+ * @param {function} callback
+ */
+export function subscribeSocketEvent(event, callback) {
+    if (!listeners[event]) listeners[event] = [];
+    listeners[event].push(callback);
+    if (socket) socket.on(event, callback);
+}
 
-    return socketRef;
+/**
+ * Unsubscribe from a socket event globally.
+ * @param {string} event
+ * @param {function} callback
+ */
+export function unsubscribeSocketEvent(event, callback) {
+    if (listeners[event]) {
+        listeners[event] = listeners[event].filter(cb => cb !== callback);
+    }
+    if (socket) socket.off(event, callback);
+}
+
+/**
+ * Returns the current socket instance.
+ */
+export function getSocket() {
+    return socket;
 }

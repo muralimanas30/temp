@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Incident = require('../models/Incident');
 const { CustomError } = require('../errorHandler/errorHandler');
+const { sendWelcomeEmail } = require('./emailService'); // <-- import email service
 
 // Register a new user
 const register = async (userData) => {
@@ -11,13 +12,21 @@ const register = async (userData) => {
     if (existing) throw new CustomError('Email already registered', 400);
     const user = new User(userData);
     await user.save();
+
+    // Send welcome email after successful registration
+    sendWelcomeEmail(user).then(() => {
+        console.log(`[UserService] Welcome email sent to ${user.email}`);
+    }).catch(err => {
+        console.error(`[UserService] Failed to send welcome email to ${user.email}: ${err.message}`);
+    });
+
     return user;
 };
 
 // Login user
 const login = async (email, password) => {
     const user = await User.findOne({ email });
-    if (!user) throw new CustomError('Invalid credentials', 401);
+    if (!user) throw new CustomError('Email not found', 404);
     const isMatch = await user.comparePassword(password);
     if (!isMatch) throw new CustomError('Invalid credentials', 401);
     const token = user.generateJWT();

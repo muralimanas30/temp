@@ -2,11 +2,41 @@ const mongoose = require('mongoose');
 const Incident = require('../models/Incident');
 const Volunteer = require('../models/Volunteer');
 const { CustomError } = require('../errorHandler/errorHandler');
+const {
+    sendIncidentNotificationEmail,
+    sendWelcomeEmail,
+    sendVolunteerAssignmentEmail,
+    sendVictimVolunteerAcceptedEmail,
+} = require('./emailService');
 
 // Create a new incident
 const createIncident = async (data) => {
     const incident = new Incident(data);
     await incident.save();
+
+    sendIncidentNotificationEmail(
+        incident,
+        data.resourcesNeeded || [],
+        process.env.WEBSITE_URL || "https://drcp.example.com"
+    ).then(() => {
+        console.log("[IncidentService] Disaster notification email sent.");
+    }).catch(err => {
+        console.error("[IncidentService] Failed to send incident notification email:", err.message);
+    });
+
+    // Optionally, send welcome email to the reporting user if needed
+    if (data.victims && data.victims.length > 0) {
+        const User = require('../models/User');
+        const victimUser = await User.findById(data.victims[0]);
+        if (victimUser) {
+            sendWelcomeEmail(victimUser).then(() => {
+                console.log(`[IncidentService] Welcome email sent to ${victimUser.email}`);
+            }).catch(err => {
+                console.error(`[IncidentService] Failed to send welcome email to ${victimUser.email}: ${err.message}`);
+            });
+        }
+    }
+
     return incident;
 };
 
@@ -80,13 +110,38 @@ const getNearbyIncidents = async (currentLocation) => {
 const assignVolunteerToIncident = async (incidentId, userId) => {
     const objectId = toObjectId(incidentId);
     await require('./volunteerService').assignToIncident(userId, objectId);
-    // Set assignedIncident for volunteer
-    const user = await require('../models/User').findById(userId);
+
+    const User = require('../models/User');
+    const user = await User.findById(userId);
     if (user) {
         user.assignedIncident = objectId;
         await user.save();
     }
-    // Return populated incident
+
+    // Send assignment email to volunteer
+    if (user) {
+        const incident = await Incident.findById(objectId);
+        if (incident) {
+            sendVolunteerAssignmentEmail(user, incident).then(() => {
+                console.log(`[IncidentService] Volunteer assignment email sent to ${user.email}`);
+            }).catch(err => {
+                console.error(`[IncidentService] Failed to send volunteer assignment email to ${user.email}: ${err.message}`);
+            });
+        }
+    }
+
+    // Notify victims that a volunteer has accepted
+    const incident = await Incident.findById(objectId).populate('victims');
+    if (incident && incident.victims && incident.victims.length > 0 && user) {
+        for (const victim of incident.victims) {
+            sendVictimVolunteerAcceptedEmail(victim, user, incident).then(() => {
+                console.log(`[IncidentService] Victim notified of volunteer assignment: ${victim.email}`);
+            }).catch(err => {
+                console.error(`[IncidentService] Failed to notify victim ${victim.email}: ${err.message}`);
+            });
+        }
+    }
+
     return await Incident.findById(objectId)
         .populate('victims')
         .populate('volunteers');

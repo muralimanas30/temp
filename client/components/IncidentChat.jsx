@@ -3,7 +3,7 @@
 
 import React, { useEffect, useState, useRef } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import useSocket from "../hooks/useSocket";
+import { getSocket } from "../hooks/useSocket";
 import {
     fetchIncidentChatThunk,
     addSocketChatMessage,
@@ -20,8 +20,8 @@ export default function IncidentChat({ incidentId, user, token }) {
     const [sending, setSending] = useState(false);
     const chatEndRef = useRef(null);
 
-    // Connect socket
-    const socketRef = useSocket(token, incidentId);
+    // Get socket from centralized instance
+    const socket = getSocket();
 
     // Fetch initial chat messages only once per incidentId change
     useEffect(() => {
@@ -31,8 +31,8 @@ export default function IncidentChat({ incidentId, user, token }) {
 
     // Join incident room and listen for new messages
     useEffect(() => {
-        if (!socketRef.current || !incidentId || !user) return;
-        socketRef.current.emit("joinIncident", { incidentId, token });
+        if (!socket || !incidentId || !user) return;
+        socket.emit("joinIncident", { incidentId, token });
 
         // Listen for new messages
         const handleNewMessage = (msg) => {
@@ -55,15 +55,13 @@ export default function IncidentChat({ incidentId, user, token }) {
             ));
             setSending(false);
         };
-        socketRef.current.on("newMessage", handleNewMessage);
+        socket.on("newMessage", handleNewMessage);
 
         return () => {
-            if (socketRef.current) {
-                socketRef.current.off("newMessage", handleNewMessage);
-            }
+            socket.off("newMessage", handleNewMessage);
         };
     // Depend on chatMessages so we always have the latest array
-    }, [socketRef.current, incidentId, user, token, dispatch, chatMessages]);
+    }, [socket, incidentId, user, token, dispatch, chatMessages]);
 
     // Scroll to bottom when chatMessages change
     useEffect(() => {
@@ -75,7 +73,7 @@ export default function IncidentChat({ incidentId, user, token }) {
     // Optimistically add sent message to chatMessages
     const handleSend = async (e) => {
         e.preventDefault();
-        if (!message.trim() || !socketRef.current || !incidentId || !user) return;
+        if (!message.trim() || !socket || !incidentId || !user) return;
         setSending(true);
         try {
             const optimisticMsg = {
@@ -85,7 +83,7 @@ export default function IncidentChat({ incidentId, user, token }) {
                 sentAt: new Date().toISOString(),
             };
             dispatch(addSocketChatMessage(optimisticMsg));
-            socketRef.current.emit("sendMessage", {
+            socket.emit("sendMessage", {
                 incidentId,
                 message,
                 user,

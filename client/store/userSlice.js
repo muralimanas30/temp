@@ -2,13 +2,20 @@ import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { registerUser, loginUser } from "../api/auth";
 import { fetchProfile, updateProfile } from "../api/user";
 import extractError from "../lib/extractError";
+import { connectSocket, disconnectSocket } from "../hooks/useSocket";
 
 // Thunks
 export const registerUserThunk = createAsyncThunk(
     "user/register",
-    async (data, { rejectWithValue }) => {
+    async (data, { dispatch, rejectWithValue }) => {
         try {
-            return await registerUser(data);
+            // Reuse loginUserThunk after registration for consistency
+            const res = await registerUser(data);
+            if (res && res.user && res.token) {
+                // Call loginUserThunk to handle all login logic (session, socket, redux)
+                await dispatch(loginUserThunk({ email: res.user.email, password: data.password }));
+            }
+            return res;
         } catch (err) {
             console.error("[registerUserThunk]", extractError(err));
             return rejectWithValue(extractError(err));
@@ -116,6 +123,7 @@ const userSlice = createSlice({
                 sessionStorage.removeItem("token");
                 sessionStorage.removeItem("user");
             }
+            disconnectSocket();
         },
         setUserFromStorage(state, action) {
             // Always store user as JSON string, only with expected attributes
@@ -136,13 +144,13 @@ const userSlice = createSlice({
                     name: userObj.name,
                     email: userObj.email,
                     role: userObj.role,
-                    // Add other expected attributes if needed
                 };
                 state.token = action.payload.token;
                 if (typeof window !== "undefined") {
                     sessionStorage.setItem("token", action.payload.token);
                     sessionStorage.setItem("user", JSON.stringify(state.user));
                 }
+                connectSocket(action.payload.token);
             }
         },
         clearStatus(state) {
@@ -168,9 +176,14 @@ const userSlice = createSlice({
             })
             .addCase(registerUserThunk.fulfilled, (state, action) => {
                 state.loading = false;
-                state.user = action.payload.user;
-                state.token = action.payload.token;
-                state.success = "Registration successful! You can now log in.";
+                // Automatically set user and token if present
+                if (action.payload && action.payload.user && action.payload.token) {
+                    state.user = action.payload.user;
+                    state.token = action.payload.token;
+                    state.success = "Registration & login successful!";
+                } else {
+                    state.success = "Registration successful! You can now log in.";
+                }
             })
             .addCase(registerUserThunk.rejected, (state, action) => {
                 state.loading = false;
@@ -190,6 +203,7 @@ const userSlice = createSlice({
                     sessionStorage.setItem("token", action.payload.token);
                     sessionStorage.setItem("user", JSON.stringify(action.payload.user));
                 }
+                connectSocket(action.payload.token);
             })
             .addCase(loginUserThunk.rejected, (state, action) => {
                 state.loading = false;

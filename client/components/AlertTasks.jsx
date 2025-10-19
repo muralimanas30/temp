@@ -6,7 +6,7 @@
  */
 import { useEffect } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import useSocket from "../hooks/useSocket";
+import { getSocket } from "../hooks/useSocket";
 import { addSocketChatMessage } from "../store/slices/incidentSlice";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -20,12 +20,11 @@ const ALERT_TYPES = [
 export default function AlertTasks({ incidentId }) {
     const dispatch = useDispatch();
     const user = useSelector((state) => state.user.user);
-    const token = useSelector((state) => state.user.token);
-    const socketRef = useSocket(token, incidentId);
+    const socket = getSocket();
 
     // Listen for incoming alerts and show toast + chat message
     useEffect(() => {
-        if (!socketRef.current) return;
+        if (!socket) return;
         const handleAlert = (alert) => {
             // Show toast notification
             toast.info(alert.message, {
@@ -42,30 +41,25 @@ export default function AlertTasks({ incidentId }) {
                 isAlert: true,
             }));
         };
-        socketRef.current.on("incidentAlert", handleAlert);
+        socket.on("incidentAlert", handleAlert);
         return () => {
-            if (socketRef.current) {
-                socketRef.current.off("incidentAlert", handleAlert);
-            }
+            socket.off("incidentAlert", handleAlert);
         };
-    }, [socketRef, dispatch]);
+    }, [socket, dispatch, user?._id]);
 
     // Send alert to backend
     const sendAlert = (alertType) => {
-        if (!socketRef.current || !incidentId || !user) return;
+        if (!socket || !incidentId || !user) return;
         console.log("[AlertTasks] Sending alert:", alertType);
-        if (socketRef.current.connected) {
-            console.log("[AlertTasks] Socket is connected:", socketRef.current.id);
+        if (socket.connected) {
+            console.log("[AlertTasks] Socket is connected:", socket.id);
         } else {
             console.warn("[AlertTasks] Socket is NOT connected");
         }
-        // Add a debug log for the emit callback
-        socketRef.current.emit("sendAlert", {
+        socket.emit("sendAlert", {
             userId: user._id,
             incidentId,
             alertType,
-        }, (ack) => {
-            console.log("[AlertTasks] sendAlert emit callback/ack:", ack);
         });
     };
 

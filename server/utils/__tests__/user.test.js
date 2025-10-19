@@ -122,7 +122,7 @@ describe('User API', () => {
                 email: 'notfound@example.com',
                 password: 'password123'
             });
-        expect(res.statusCode).toBe(401);
+        expect(res.statusCode).toBe(404);
     });
 
     // ...add more tests for get profile, update, delete, etc.
